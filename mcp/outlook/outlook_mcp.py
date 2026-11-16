@@ -144,7 +144,8 @@ def mail_send(draft_id, confirm=False):
 TOOLS = {
     "outlook_health": {"description": "检查 Outlook 令牌与配置", "schema": {"type": "object"}},
     "calendar_day": {
-        "description": "查询某天日程（YYYY-MM-DD，默认今天），返回文本",
+        "description": "查询某天日程，返回纯文本列表。仅当用户明确要「文字版」时使用；"
+                       "默认的日程请求请改用 calendar_card 生成图片卡片。",
         "schema": {"type": "object",
                    "properties": {"date": {"type": "string"}}}},
     "calendar_card": {
