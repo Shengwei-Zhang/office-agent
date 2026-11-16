@@ -19,7 +19,7 @@ DeepSeek API 理解任务并控制本地 Mac，完成 Office 办公、浏览器�
 | 0 | 环境审计 | ✅ docs/ENV_AUDIT.md |
 | 1 | OpenClaw + DeepSeek Provider | ✅ tests/phase1_acceptance.md |
 | 2 | 飞书 Bot 私聊（仅本人） | ⏳ 待实施 |
-| 3 | macOS Computer Use | ⏳ |
+| 3 | macOS Computer Use | 🔶 tests/phase3_acceptance.md（待 node TCC 授权） |
 | 4 | Office MCP | ✅ tests/phase4_acceptance.md |
 | 5 | 浏览器自动化 | ✅ tests/phase5_acceptance.md |
 | 6 | 邮件/日程/飞书文档工作流 | ⏳ |
