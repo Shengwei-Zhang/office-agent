@@ -23,7 +23,7 @@ DeepSeek API 理解任务并控制本地 Mac，完成 Office 办公、浏览器�
 | 4 | Office MCP | ✅ tests/phase4_acceptance.md |
 | 5 | 浏览器自动化 | ✅ tests/phase5_acceptance.md |
 | 6 | 邮件/日程工作流 | ✅ tests/phase6_acceptance.md（飞书文档待 Phase 2） |
-| 7 | campus-oa MCP | ⏳ |
+| 7 | campus-oa MCP（Mock 后端） | ✅ tests/phase7_acceptance.md |
 | 8 | 集成测试/部署/自启/恢复 | ⏳ |
 
 完整计划：docs/IMPLEMENTATION_PLAN.md
