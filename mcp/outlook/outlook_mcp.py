@@ -66,6 +66,33 @@ def inbox_list(n=10):
     return _ok(count=len(out), messages=out)
 
 
+def calendar_card(date_str=""):
+    """生成日程长图卡片（复用旧 schedule_card 的 HTML+Chrome 渲染）。
+
+    返回图片块（image/png）+ caption；图片落 workspace/cards/。
+    """
+    import base64
+    from datetime import date, timedelta
+    try:
+        target = date.fromisoformat(date_str) if date_str else date.today()
+    except ValueError:
+        target = date.today() + timedelta(days=1)
+    import schedule_card as sc
+    out_dir = os.path.join(WORKSPACE, "cards")
+    os.makedirs(out_dir, exist_ok=True)
+    out = os.path.join(out_dir, f"schedule_{target}.png")
+    all_day, timed = og.fetch_day(target)
+    sc.render(sc.build_html(target, all_day, timed), out)
+    label = og.day_label(target)
+    weekday = "一二三四五六日"[target.weekday()]
+    caption = f"📅 {label + ' ' if label else ''}{target.month}月{target.day}日 周{weekday} 日程"
+    with open(out, "rb") as f:
+        b64 = base64.b64encode(f.read()).decode()
+    return {"ok": True, "image": b64, "mime": "image/png",
+            "path": os.path.relpath(out, WORKSPACE), "caption": caption,
+            "events": len(all_day) + len(timed)}
+
+
 def _graph_post(path, payload):
     url = og.GRAPH + path
     req = urllib.request.Request(url, data=json.dumps(payload).encode(),
@@ -117,7 +144,12 @@ def mail_send(draft_id, confirm=False):
 TOOLS = {
     "outlook_health": {"description": "检查 Outlook 令牌与配置", "schema": {"type": "object"}},
     "calendar_day": {
-        "description": "查询某天日程（YYYY-MM-DD，默认今天）",
+        "description": "查询某天日程（YYYY-MM-DD，默认今天），返回文本",
+        "schema": {"type": "object",
+                   "properties": {"date": {"type": "string"}}}},
+    "calendar_card": {
+        "description": "生成某天日程的长图卡片（图片，适合直接发给用户）。返回图片与 caption，"
+                       "用 message 工具把图片发给用户时附上 caption。",
         "schema": {"type": "object",
                    "properties": {"date": {"type": "string"}}}},
     "inbox_list": {
@@ -148,6 +180,13 @@ def _reply(mid, result=None, error=None):
 
 
 def _result(obj):
+    if obj.get("ok") and obj.get("image"):
+        b64 = obj.pop("image")
+        mime = obj.pop("mime", "image/png")
+        return {"content": [
+            {"type": "image", "data": b64, "mimeType": mime},
+            {"type": "text", "text": json.dumps(obj, ensure_ascii=False)},
+        ], "isError": False}
     return {"content": [{"type": "text", "text": json.dumps(obj, ensure_ascii=False)}],
             "isError": not obj.get("ok", False)}
 
@@ -159,6 +198,8 @@ def handle_call(name, args):
             return _result(health())
         if name == "calendar_day":
             return _result(calendar_day(str(args.get("date", "") or "")))
+        if name == "calendar_card":
+            return _result(calendar_card(str(args.get("date", "") or "")))
         if name == "inbox_list":
             return _result(inbox_list(args.get("n", 10)))
         if name == "mail_draft":
