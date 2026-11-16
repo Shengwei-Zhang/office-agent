@@ -1,5 +1,7 @@
 .env
 .claude/
+workspace/*
+!workspace/.gitkeep
 *.json
 !requirements.json
 __pycache__/
