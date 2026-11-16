@@ -14,10 +14,11 @@ import sys
 import tempfile
 from datetime import date, timedelta
 
-import requests
 from PIL import Image
 
+import config
 import outlook_graph as g
+import tg as telegram
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CHROME = os.environ.get("CHROME_BIN", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
@@ -118,35 +119,25 @@ def render(html_text, out_png):
     return out_png
 
 
-def load_env():
-    path = os.path.join(HERE, ".env")
-    if os.path.exists(path):
-        with open(path) as f:
-            for line in f:
-                if "=" in line and not line.lstrip().startswith("#"):
-                    k, v = line.strip().split("=", 1)
-                    os.environ.setdefault(k, v.strip().strip('"\''))
+def send_telegram(png, caption, chat_id=None):
+    config.load_env()
+    chat = chat_id or config.chat_id()
+    if not chat:
+        sys.exit("缺少 TELEGRAM_CHAT_ID")
+    res = telegram.Telegram().send_photo(chat, png, caption)
+    mid = res.get("message_id") if isinstance(res, dict) else ""
+    print(f"已发送到 Telegram, message_id={mid}")
 
 
-def send_telegram(png, caption):
-    load_env()
-    token, chat = os.environ.get("TELEGRAM_BOT_TOKEN"), os.environ.get("TELEGRAM_CHAT_ID")
-    if not (token and chat):
-        sys.exit("缺少 TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID")
-    w, h = Image.open(png).size
-    # sendPhoto limits: w+h <= 10000 and ratio <= 20; otherwise send as document (no compression)
-    method, field = ("sendPhoto", "photo") if (w + h <= 10000 and h / w <= 20) else ("sendDocument", "document")
-    try:
-        with open(png, "rb") as f:
-            r = requests.post(f"https://api.telegram.org/bot{token}/{method}",
-                              data={"chat_id": chat, "caption": caption},
-                              files={field: (os.path.basename(png), f, "image/png")}, timeout=60)
-        d = r.json()
-    except Exception as e:  # never leak token in error text
-        sys.exit(f"Telegram 发送失败: {str(e).replace(token, '[REDACTED]')}")
-    if not d.get("ok"):
-        sys.exit(f"Telegram 发送失败: {d.get('description')}")
-    print(f"已发送到 Telegram ({method}), message_id={d['result']['message_id']}")
+def card_for(target, out=None):
+    """Render the agenda card for `target` and return (png_path, caption, all_day, timed)."""
+    all_day, timed = g.fetch_day(target)
+    out = out or os.path.join(HERE, "output", f"schedule_{target}.png")
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    render(build_html(target, all_day, timed), out)
+    label = g.day_label(target)
+    caption = f"📅 {label + ' ' if label else ''}{target.month}月{target.day}日 周{WEEK[target.weekday()]} 日程"
+    return out, caption, all_day, timed
 
 
 def main():
@@ -156,17 +147,12 @@ def main():
     ap.add_argument("--out")
     a = ap.parse_args()
     target = date.fromisoformat(a.date) if a.date else date.today() + timedelta(days=1)
-    all_day, timed = g.fetch_day(target)
-    out = a.out or os.path.join(HERE, "output", f"schedule_{target}.png")
-    os.makedirs(os.path.dirname(out), exist_ok=True)
-    render(build_html(target, all_day, timed), out)
+    out, caption, all_day, timed = card_for(target, a.out)
     w, h = Image.open(out).size
     print(f"已生成 {out} ({w}x{h}), {len(all_day)} 项全天, {len(timed)} 项定时, "
           f"{sum(1 for e in all_day + timed if e['_loc'])} 项有地点")
     if a.send:
-        label = g.day_label(target)
-        send_telegram(out, f"📅 {label + ' ' if label else ''}{target.month}月{target.day}日 "
-                           f"周{WEEK[target.weekday()]} 日程")
+        send_telegram(out, caption)
 
 
 if __name__ == "__main__":

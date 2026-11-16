@@ -1,2 +1,6 @@
 requests
+urllib3<2
 Pillow
+# 电脑控制（/pc）：屏幕逻辑分辨率 + 备用事件后端；Python 3.9 用 10.x
+pyobjc-core==10.3.2
+pyobjc-framework-Quartz==10.3.2

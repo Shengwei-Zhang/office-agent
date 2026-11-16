@@ -1,8 +1,12 @@
 .env
+.claude/
 *.json
 !requirements.json
 __pycache__/
 .DS_Store
 output/
 logs/
+state/
 *.png
+*.db
+.venv/

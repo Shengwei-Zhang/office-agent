@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Minimal Microsoft Graph calendar client (stdlib only).
+"""Minimal Microsoft Graph calendar + mail client (stdlib only).
 
 Usage:
   python3 outlook_graph.py login            # device-code sign-in
   python3 outlook_graph.py day [YYYY-MM-DD] # agenda for a day (default: tomorrow)
+  python3 outlook_graph.py inbox [N]        # last N unread emails (default: 10)
 """
 import json
 import os
@@ -17,9 +18,11 @@ from datetime import date, datetime, timedelta, timezone
 # Microsoft Graph Command Line Tools (Microsoft first-party public client)
 CLIENT_ID = "14d82eec-204b-4c2f-b7e8-296a70dab67e"
 AUTHORITY = "https://login.microsoftonline.com/consumers/oauth2/v2.0"
-SCOPE = "Calendars.ReadWrite offline_access"
+SCOPE = "Calendars.ReadWrite Mail.Read offline_access"
 GRAPH = "https://graph.microsoft.com/v1.0"
-TOKEN_FILE = os.path.expanduser(os.environ.get("OUTLOOK_TOKEN_FILE", "~/.config/outlook_graph/token.json"))
+TOKEN_FILE = os.path.expanduser(os.environ.get(
+    "OUTLOOK_TOKEN_FILE",
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), "state", "outlook_token.json")))
 TOKEN_DIR = os.path.dirname(TOKEN_FILE)
 # Only these calendars are read; override with OUTLOOK_CALENDARS="a,b"
 CALENDARS = [c for c in os.environ.get("OUTLOOK_CALENDARS", "日程安排").split(",") if c]
@@ -117,6 +120,9 @@ def graph_all(path, params=None):
 
 
 def _utc(s):
+    s = (s or "").strip()
+    if s.endswith(("Z", "z")):  # mail timestamps end in 'Z'; py3.9 fromisoformat rejects it
+        s = s[:-1] + "+00:00"
     return datetime.fromisoformat(s[:26]).replace(tzinfo=timezone.utc)
 
 
@@ -145,6 +151,16 @@ def category_colors():
         return {}
 
 
+def _all_day_date(s, tz):
+    """All-day start/end are often naive local midnights; if they carry an
+    offset/Z, convert to the local date. Returns a local `date`."""
+    s = (s or "").strip()
+    tail = s[10:] if len(s) > 10 else ""
+    if "Z" in tail.upper() or "+" in tail or "-" in tail:
+        return _utc(s).astimezone(tz).date()
+    return date.fromisoformat(s[:10])
+
+
 def fetch_day(target):
     """Return (all_day, timed) event lists overlapping the local calendar day."""
     local_tz = datetime.now().astimezone().tzinfo
@@ -171,13 +187,20 @@ def fetch_day(target):
             e["_cat"] = cats[0] if cats else ""
             e["_color"] = cat_colors[cats[0]] if cats else cal_color
             if e["isAllDay"]:
-                s = date.fromisoformat(e["start"]["dateTime"][:10])
-                t = date.fromisoformat(e["end"]["dateTime"][:10])
-                e["_span"] = f"{(t - s).days}d"
+                # calendarView may return all-day events whose naive UTC times
+                # only touch the window boundary; keep only those that actually
+                # overlap this local day (end date is exclusive).
+                s_d = _all_day_date(e["start"]["dateTime"], local_tz)
+                t_d = _all_day_date(e["end"]["dateTime"], local_tz)
+                if not (s_d <= target < t_d):
+                    continue
+                e["_span"] = f"{(t_d - s_d).days}d"
                 all_day.append(e)
             else:
                 s = _utc(e["start"]["dateTime"]).astimezone(local_tz)
                 t = _utc(e["end"]["dateTime"]).astimezone(local_tz)
+                if t <= start or s >= end:  # guard against boundary leakage too
+                    continue
                 e["_s"], e["_dur"] = s, _dur((t - s).total_seconds() // 60)
                 timed.append(e)
     for e in all_day + timed:
@@ -216,6 +239,45 @@ def day(target):
         print("（无日程）")
 
 
+def fetch_inbox(n=10, unread_only=True):
+    """Return up to n messages (unread first) as plain dicts."""
+    params = {
+        "$top": str(n),
+        "$orderby": "receivedDateTime desc",
+        "$select": "subject,from,receivedDateTime,isRead,importance,hasAttachments",
+    }
+    if unread_only:
+        params["$filter"] = "isRead eq false"
+    local_tz = datetime.now().astimezone().tzinfo
+    out = []
+    for m in graph_all("/me/messages", params)[:n]:
+        frm = (m.get("from") or {}).get("emailAddress") or {}
+        received = _utc(m.get("receivedDateTime", "")).astimezone(local_tz)
+        out.append({
+            "subject": m.get("subject") or "(无主题)",
+            "sender": frm.get("name") or frm.get("address") or "未知",
+            "received": received,
+            "isRead": bool(m.get("isRead")),
+            "importance": m.get("importance") or "normal",
+            "hasAttachments": bool(m.get("hasAttachments")),
+        })
+    return out
+
+
+def inbox(n=10):
+    msgs = fetch_inbox(n)
+    if not msgs:
+        print("（无未读邮件）")
+        return
+    print(f"未读邮件 {len(msgs)} 封")
+    print("─" * 48)
+    for i, m in enumerate(msgs, 1):
+        att = " 📎" if m["hasAttachments"] else ""
+        imp = " 🔴" if m["importance"] == "high" else ""
+        print(f"{i:>2}. {m['subject']}{imp}{att}")
+        print(f"      {m['sender']} · {m['received']:%m-%d %H:%M}")
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "day"
     if cmd == "login":
@@ -223,5 +285,8 @@ if __name__ == "__main__":
     elif cmd == "day":
         d = date.fromisoformat(sys.argv[2]) if len(sys.argv) > 2 else date.today() + timedelta(days=1)
         day(d)
+    elif cmd == "inbox":
+        n = int(sys.argv[2]) if len(sys.argv) > 2 else 10
+        inbox(n)
     else:
         sys.exit(__doc__)
