@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Outlook MCP server —— 日程 / 邮件（Microsoft Graph）。
+
+传输：stdio（MCP：换行分隔 JSON-RPC）。复用项目根目录的 outlook_graph.py
+（设备码登录令牌 state/outlook_token.json，令牌失效需重跑 login）。
+
+安全设计：
+- 读取（日程/未读邮件）自动执行（安全要求 #5）；
+- 草稿写入 workspace/drafts/（文件写入限工作目录，要求 #6）；
+- 真正发送邮件必须 mail_send(confirm=true)，否则只返回待确认状态（要求 #7）。
+"""
+import json
+import os
+import sys
+import time
+import traceback
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROJECT = os.path.dirname(os.path.dirname(HERE))
+WORKSPACE = os.path.realpath(os.path.join(PROJECT, "workspace"))
+sys.path.insert(0, PROJECT)
+
+import outlook_graph as og  # noqa: E402
+
+
+def _ok(**kw):
+    return {"ok": True, **kw}
+
+
+def health():
+    tok = os.path.exists(og.TOKEN_FILE)
+    return _ok(token_file=tok, calendars=og.CALENDARS,
+               workspace=WORKSPACE)
+
+
+def calendar_day(date_str=""):
+    from datetime import date, timedelta
+    try:
+        target = date.fromisoformat(date_str) if date_str else date.today()
+    except ValueError:
+        target = date.today() + timedelta(days=1)
+    all_day, timed = og.fetch_day(target)
+    events = []
+    for e in all_day:
+        events.append({"type": "all_day", "span": e.get("_span", ""),
+                       "subject": e.get("subject", ""), "location": e.get("_loc", ""),
+                       "calendar": e.get("_cal", "")})
+    for e in timed:
+        events.append({"type": "timed", "start": e["_s"].strftime("%H:%M"),
+                       "duration": e.get("_dur", ""), "subject": e.get("subject", ""),
+                       "location": e.get("_loc", ""), "calendar": e.get("_cal", "")})
+    label = og.day_label(target)
+    return _ok(date=target.isoformat(),
+               label=label or f"{target.month}月{target.day}日",
+               weekday=og.WEEKDAYS[target.weekday()], events=events)
+
+
+def inbox_list(n=10):
+    n = max(1, min(int(n), 30))
+    msgs = og.fetch_inbox(n)
+    out = [{"subject": m["subject"], "sender": m["sender"],
+            "received": m["received"].strftime("%m-%d %H:%M"),
+            "importance": m["importance"],
+            "hasAttachments": m["hasAttachments"]} for m in msgs]
+    return _ok(count=len(out), messages=out)
+
+
+def _graph_post(path, payload):
+    url = og.GRAPH + path
+    req = urllib.request.Request(url, data=json.dumps(payload).encode(),
+                                 headers={"Authorization": f"Bearer {og.token()}",
+                                          "Content-Type": "application/json"},
+                                 method="POST")
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return r.status
+
+
+def mail_draft(to, subject, body=""):
+    if not to or "@" not in str(to):
+        raise ValueError("收件人邮箱格式不对")
+    drafts = os.path.join(WORKSPACE, "drafts")
+    os.makedirs(drafts, exist_ok=True)
+    draft_id = time.strftime("%Y%m%d_%H%M%S")
+    p = os.path.join(drafts, f"{draft_id}.json")
+    with open(p, "w", encoding="utf-8") as f:
+        json.dump({"to": str(to), "subject": str(subject or ""), "body": str(body)},
+                  f, ensure_ascii=False)
+    return _ok(draft_id=draft_id, status="draft_saved",
+               hint="确认发送需调用 mail_send(draft_id, confirm=true)")
+
+
+def mail_send(draft_id, confirm=False):
+    if not confirm:
+        return {"ok": True, "draft_id": draft_id, "status": "pending_confirm",
+                "error": "发送邮件需要显式确认（confirm=true），未发送。"}
+    drafts = os.path.join(WORKSPACE, "drafts")
+    p = os.path.join(drafts, f"{draft_id}.json")
+    if not os.path.exists(p):
+        raise ValueError(f"草稿不存在: {draft_id}")
+    with open(p, encoding="utf-8") as f:
+        d = json.load(f)
+    payload = {
+        "message": {
+            "subject": d["subject"],
+            "body": {"contentType": "Text", "content": d["body"]},
+            "toRecipients": [{"emailAddress": {"address": d["to"]}}],
+        },
+        "saveToSentItems": "true",
+    }
+    status = _graph_post("/me/sendMail", payload)
+    return _ok(draft_id=draft_id, status="sent", http=status)
+
+
+# ---------- MCP 协议 ----------
+
+TOOLS = {
+    "outlook_health": {"description": "检查 Outlook 令牌与配置", "schema": {"type": "object"}},
+    "calendar_day": {
+        "description": "查询某天日程（YYYY-MM-DD，默认今天）",
+        "schema": {"type": "object",
+                   "properties": {"date": {"type": "string"}}}},
+    "inbox_list": {
+        "description": "列出最近 n 封未读邮件（默认 10）",
+        "schema": {"type": "object",
+                   "properties": {"n": {"type": "integer"}}}},
+    "mail_draft": {
+        "description": "保存邮件草稿到 workspace/drafts/（不会发送）",
+        "schema": {"type": "object", "required": ["to", "subject"],
+                   "properties": {"to": {"type": "string"}, "subject": {"type": "string"},
+                                  "body": {"type": "string"}}}},
+    "mail_send": {
+        "description": "发送草稿。必须 confirm=true 才真正发送（安全要求：发送需二次确认）",
+        "schema": {"type": "object", "required": ["draft_id"],
+                   "properties": {"draft_id": {"type": "string"},
+                                  "confirm": {"type": "boolean"}}}},
+}
+
+
+def _reply(mid, result=None, error=None):
+    out = {"jsonrpc": "2.0", "id": mid}
+    if error is not None:
+        out["error"] = error
+    else:
+        out["result"] = result
+    sys.stdout.write(json.dumps(out, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def _result(obj):
+    return {"content": [{"type": "text", "text": json.dumps(obj, ensure_ascii=False)}],
+            "isError": not obj.get("ok", False)}
+
+
+def handle_call(name, args):
+    args = args or {}
+    try:
+        if name == "outlook_health":
+            return _result(health())
+        if name == "calendar_day":
+            return _result(calendar_day(str(args.get("date", "") or "")))
+        if name == "inbox_list":
+            return _result(inbox_list(args.get("n", 10)))
+        if name == "mail_draft":
+            return _result(mail_draft(args.get("to", ""), args.get("subject", ""),
+                                      args.get("body", "")))
+        if name == "mail_send":
+            return _result(mail_send(str(args.get("draft_id", "")),
+                                     bool(args.get("confirm", False))))
+        return _result({"ok": False, "error": f"未知工具: {name}"})
+    except SystemExit as e:  # outlook_graph 在令牌缺失时 sys.exit
+        return _result({"ok": False, "error": f"Outlook 登录失效: {e}（需重跑 login）"})
+    except Exception as e:
+        return _result({"ok": False, "error": f"{type(e).__name__}: {e}"})
+
+
+def main():
+    for line in sys.stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        method = msg.get("method", "")
+        mid = msg.get("id")
+        if method == "initialize":
+            _reply(mid, {"protocolVersion": "2024-11-05",
+                         "capabilities": {"tools": {}},
+                         "serverInfo": {"name": "outlook", "version": "1.0.0"}})
+        elif method == "ping":
+            _reply(mid, {})
+        elif method == "tools/list":
+            _reply(mid, {"tools": [
+                {"name": n, "description": t["description"], "inputSchema": t["schema"]}
+                for n, t in TOOLS.items()]})
+        elif method == "tools/call":
+            params = msg.get("params") or {}
+            _reply(mid, handle_call(params.get("name", ""), params.get("arguments")))
+
+
+if __name__ == "__main__":
+    main()
