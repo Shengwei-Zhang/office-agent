@@ -30,10 +30,10 @@ DeepSeek API 理解任务并控制本地 Mac，完成 Office 办公、浏览器�
 
 ## 报销（境内差旅）
 
-真实报销走 `reim` 技能（`skills/reim/`，来自 reimbursement-copilot，已同步到 OpenClaw 工作区）：
+真实报销走 `reim` 技能（`skills/reim/`，已同步到 OpenClaw 工作区）：
 
 - **客户端**：同事在飞书私聊「报销差旅」，agent 调用 `skills/reim/scripts/reim.mjs` 访问本机报销助手服务（`REIM_BOT_TOKEN` 已配在 OpenClaw `skills.entries.reim.apiKey` 与项目 `.env`）。
-- **服务端**：`/Users/zhangsw/reimbursement-copilot` 独立常驻（`npm run build` + launchd `edu.reim.copilot.plist`），需配 `OA_LIVE_ENABLED`、`OA_USERNAME/PASSWORD`、`REIM_BOT_TOKEN`（与客户端同值）、`FEISHU_APP_ID/SECRET/REVIEWER_OPEN_ID`（审核应用）。
+- **服务端**：已迁入本项目 `reimbursement/`（Node 子项目：报销助手服务 + 审核机器人 + 学校 OA 自动化），launchd `edu.reim.copilot` 常驻（`bash reimbursement/scripts/install-launchd.sh`）；需配 `OA_LIVE_ENABLED`、`OA_USERNAME/PASSWORD`、`REIM_BOT_TOKEN`（与客户端同值）、`FEISHU_APP_ID/SECRET/REVIEWER_OPEN_ID`（审核应用）。
 - `campus-oa-expense`（Mock）仍保留，与 reim 并存，仅供测试/演示。
 
 ## 常用命令
@@ -56,9 +56,14 @@ openclaw infer model run --agent office-agent --prompt "..."   # 单轮推理
 ## 目录
 
 ```
-config/   配置模板        mcp/office/    Office MCP
-docs/     计划与审计      mcp/campus-oa/ OA MCP
-skills/   技能            workspace/     Agent 工作目录（写入受限）
-tests/    验收记录        scripts/       部署脚本
-logs/     日志            legacy/        旧 Telegram 机器人（归档）
+config/   配置模板
+docs/     计划与审计
+mcp/      office / campus-oa / computer / outlook MCP
+skills/   技能
+reimbursement/ 报销助手服务（Node 子项目：报销+审核+OA 自动化）
+workspace/ Agent 工作目录（写入受限）
+tests/    验收记录
+scripts/  部署脚本
+logs/     日志
+legacy/   旧 Telegram 机器人（归档）
 ```

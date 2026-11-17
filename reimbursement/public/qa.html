@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>财务知识问答 · 报销助手</title>
+  <link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/easy.css"><link rel="stylesheet" href="/easy-v2.css"><link rel="stylesheet" href="/qa.css">
+  <script src="/qa.js" defer></script>
+</head>
+<body>
+  <div id="app">
+    <header class="top">
+      <div class="brand"><img class="mark qa-mark" src="/qa-logo.svg" alt="" width="36" height="36"><div><strong>财务知识问答</strong><small>报销助手 · 财务问答、办事指南与使用帮助</small></div></div>
+      <div class="account">
+        <a class="nav-pill" href="/"><span class="pill-icon" aria-hidden="true">←</span>报销助手</a>
+      </div>
+    </header>
+
+    <main>
+      <nav class="qa-tabs" role="tablist" aria-label="页面">
+        <button type="button" role="tab" id="tab-ask" aria-controls="panel-ask" aria-selected="true">问答</button>
+        <button type="button" role="tab" id="tab-browse" aria-controls="panel-browse" aria-selected="false">知识库</button>
+        <button type="button" role="tab" id="tab-guides" aria-controls="panel-guides" aria-selected="false">办事指南</button>
+      </nav>
+      <div id="message" class="message" role="status" hidden></div>
+
+      <section id="panel-ask" role="tabpanel" aria-labelledby="tab-ask" class="card qa-panel">
+        <div id="conversation" class="conversation" aria-live="polite">
+          <div id="welcome" class="welcome">
+            <p>可以问报销流程、所需材料、经费、发票、差旅与因公出国等问题，也可以问报销助手怎么用。回答依据学院财务的历史问答、办事指南和报销助手常见问题，并标注出处。</p>
+            <div id="examples" class="examples" aria-label="示例问题"></div>
+          </div>
+        </div>
+        <form id="ask-form" class="ask-form">
+          <textarea id="question" rows="2" maxlength="500" placeholder="例如：学生出国开会的伙食费和公杂费标准是多少？" aria-label="你的问题" required></textarea>
+          <div class="ask-actions">
+            <span id="model-note" class="hint small"></span>
+            <button id="new-chat" type="button" hidden>新对话</button>
+            <button id="ask" class="primary" type="submit">提问</button>
+          </div>
+        </form>
+        <p class="hint small disclaimer">回答由模型根据资料整理，仅供参考；具体以学校财务处最新规定和审核意见为准。请勿在问题中填写工号、银行卡号等个人信息。最近 10 轮对话保存在本浏览器中（7 天），刷新后可继续；公用电脑请用完点“新对话”清除。</p>
+      </section>
+
+      <section id="panel-browse" role="tabpanel" aria-labelledby="tab-browse" class="card qa-panel" hidden>
+        <div class="filters">
+          <input id="browse-search" type="search" placeholder="搜索问题或答复" aria-label="搜索知识库">
+          <select id="browse-topic" aria-label="分类"><option value="">全部分类</option></select>
+          <select id="browse-form" aria-label="报销单类型"><option value="">全部报销单类型</option></select>
+        </div>
+        <p id="browse-count" class="hint small"></p>
+        <div id="browse-list" class="entries"></div>
+      </section>
+
+      <section id="panel-guides" role="tabpanel" aria-labelledby="tab-guides" class="card qa-panel" hidden>
+        <p class="hint">常见报销类型的操作步骤与材料清单，图片可点击查看原图。</p>
+        <div id="guide-list" class="entries"></div>
+      </section>
+    </main>
+  </div>
+  <footer class="site-footer">
+    <p>本项目旨在帮助各位同事便捷制作各种报销单。通过封装真实的 egate 数据接口，减少繁琐、冗余的操作，实现高效的办公。<span id="footer-contact" hidden>有任何问题请邮件联系 <a id="footer-email" href=""></a></span></p>
+  </footer>
+  <script src="/footer.js" defer></script>
+</body>
+</html>

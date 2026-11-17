@@ -12,3 +12,8 @@ state/
 *.png
 *.db
 .venv/
+
+# 迁移进来的 reimbursement 子项目：JSON/PNG 由 reimbursement/.gitignore 自行管理，
+# 这里取消根 *.json / *.png 对其源码与测试夹具的误伤（node_modules/dist/data 仍被其自身忽略）。
+!reimbursement/**/*.json
+!reimbursement/**/*.png

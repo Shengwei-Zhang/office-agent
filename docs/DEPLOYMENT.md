@@ -90,14 +90,15 @@ launchctl kickstart -k gui/501/ai.openclaw.gateway   # 重启网关
 
 ## 10. 报销（reim）服务端
 
-`reim` 技能（客户端）已就绪；`reimbursement-copilot` 服务端已落地并常驻（2026-11-17）：
+`reim` 技能（客户端）已就绪；报销助手服务已迁入本项目 `reimbursement/`（Node 子项目）并常驻（2026-11-17）：
 
-- 已 `npm ci && npm run build`；`.env` 已建，`REIM_BOT_TOKEN` 三处一致。
-- 已通过 `scripts/install-launchd.sh` 安装 launchd `edu.reim.copilot`（KeepAlive 自启），
-  日志 `data/logs/service.log`；卸载 `bash scripts/install-launchd.sh --uninstall`。
+- 源码/构建/.env 均在 `reimbursement/` 下：`cd reimbursement && npm ci && npm run build`。
+- launchd `edu.reim.copilot`：`bash reimbursement/scripts/install-launchd.sh` 安装（KeepAlive 自启），
+  日志 `reimbursement/data/logs/service.log`；卸载加 `--uninstall`。
+- `.env` 在 `reimbursement/.env`（gitignored），`REIM_BOT_TOKEN` 三处一致。
 - 已验证：`/api/bot/` 无 token 返回 401；`reim.mjs list` 正常连通（申请人侧可用）。
 
-**待用户密钥**（填入 `.env` 后重启即可完整跑通）：
+**待用户密钥**（填入 `reimbursement/.env` 后重启即可完整跑通）：
 - `OA_LIVE_ENABLED=true` + `OA_USERNAME`/`OA_PASSWORD`（审核人学校账号）
 - `FEISHU_APP_ID`/`FEISHU_APP_SECRET`/`FEISHU_REVIEWER_OPEN_ID`（新建「报销审核」飞书自建应用）
 - 可选 `QA_LLM_*`（学校 GenAI 网关）

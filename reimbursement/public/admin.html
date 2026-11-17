@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>使用统计 · 报销助手</title>
+  <link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/easy.css"><link rel="stylesheet" href="/easy-v2.css">
+  <script src="/admin.js" defer></script>
+</head>
+<body>
+  <div id="app">
+    <header class="top">
+      <div class="brand"><span class="mark">报</span><div><strong>使用统计</strong><small>报销助手 · 仅管理员可见</small></div></div>
+      <div class="account">
+        <button id="admin-refresh" class="nav-pill" type="button"><span class="pill-icon" aria-hidden="true">↻</span>刷新</button>
+        <a class="nav-pill" href="/"><span class="pill-icon" aria-hidden="true">←</span>返回报销助手</a>
+      </div>
+    </header>
+
+    <main>
+      <div id="message" class="message" role="status" hidden></div>
+
+      <section id="admin-now" class="card" hidden>
+        <p class="eyebrow">现在 · <span id="admin-updated"></span></p>
+        <dl id="now-stats" class="stats admin-stats"></dl>
+      </section>
+
+      <section id="admin-totals" class="card" hidden>
+        <p class="eyebrow">累计 · <span id="admin-since"></span></p>
+        <dl id="total-stats" class="stats admin-stats"></dl>
+        <div class="table-scroll">
+          <table class="invoices admin-table">
+            <thead><tr><th>报销类型</th><th class="num">发起</th><th class="num">已提交</th><th class="num">已保存</th><th class="num">待核对</th><th class="num">失败</th><th class="num">已停止</th><th class="num">成功率</th></tr></thead>
+            <tbody id="form-rows"></tbody>
+          </table>
+        </div>
+        <p id="login-failures" class="hint small"></p>
+      </section>
+
+      <section id="admin-days" class="card" hidden>
+        <p class="eyebrow">最近 30 天</p>
+        <div class="table-scroll">
+          <table class="invoices admin-table">
+            <thead><tr><th>日期</th><th class="num">登录用户</th><th class="num">登录次数</th><th class="num">验证码</th><th class="num">登录失败</th><th class="num">在线峰值</th><th class="num">发起报销单</th><th class="num">成功</th><th class="num">失败</th></tr></thead>
+            <tbody id="day-rows"></tbody>
+          </table>
+        </div>
+        <p class="hint small">“成功”= 已提交 + 已保存（只保存的单据保存成功即算）；“失败”= 失败 + 待核对（OA 结果不明，需人工核对）。用户按学校账号的加密摘要计数，统计中不保存工号、姓名、单据号或金额。</p>
+      </section>
+
+      <section id="admin-failures" class="card" hidden>
+        <p class="eyebrow">未完成的报销单</p>
+        <h2>最近的失败记录</h2>
+        <p class="hint small">失败、用户停止、或提交后结果不明需在 OA 核对的单据，最新的在前（最多 30 条，本月和上月）。点一行展开每一步。完整记录在服务器 <code>&lt;OA_DATA_DIR&gt;/logs/failures-年-月.jsonl</code>（保留 6 个月），服务日志中也有一行：<code>journalctl -u reimbursement-copilot | grep 报销失败记录</code>。记录含工号、单据号和金额，仅管理员可见。</p>
+        <div class="table-scroll">
+          <table class="invoices admin-table failure-table">
+            <thead><tr><th>时间</th><th>类型</th><th>结果</th><th>账号</th><th>单据号</th><th>原因</th></tr></thead>
+            <tbody id="failure-rows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="admin-qa" class="card" hidden>
+        <p class="eyebrow">财务知识问答</p>
+        <p id="qa-knowledge" class="hint small"></p>
+        <dl id="qa-stats" class="stats admin-stats"></dl>
+        <div class="qa-admin-grid">
+          <div>
+            <h3 class="qa-admin-title">问题分类</h3>
+            <table class="invoices admin-table"><thead><tr><th>分类</th><th class="num">回答</th><th class="num">占比</th></tr></thead><tbody id="qa-topic-rows"></tbody></table>
+          </div>
+          <div>
+            <h3 class="qa-admin-title">最常引用的条目</h3>
+            <table class="invoices admin-table"><thead><tr><th>条目</th><th class="num">引用</th></tr></thead><tbody id="qa-entry-rows"></tbody></table>
+          </div>
+        </div>
+        <h3 class="qa-admin-title">最近 30 天</h3>
+        <div class="table-scroll">
+          <table class="invoices admin-table">
+            <thead><tr><th>日期</th><th class="num">提问</th><th class="num">访客</th><th class="num">有依据</th><th class="num">未引用</th><th class="num">未找到</th><th class="num">失败</th><th class="num">被限流</th><th class="num">👍</th><th class="num">👎</th></tr></thead>
+            <tbody id="qa-day-rows"></tbody>
+          </table>
+        </div>
+        <h3 class="qa-admin-title">最近没有答上的问题 <small class="hint">用于补充知识库</small></h3>
+        <ul id="qa-unanswered" class="qa-admin-list"></ul>
+        <h3 class="qa-admin-title">最近被评为“没用”的回答</h3>
+        <ul id="qa-unhelpful" class="qa-admin-list"></ul>
+        <p class="hint small qa-admin-note">“有依据”= 回答引用了知识库；“未引用”= 找到了相关条目但回答没有引用；“未找到”= 知识库中没有相关条目，未调用模型。访客按问答页面的随机 Cookie 逐日计数（不需要登录，无法对应到人），所以只有逐日的数字。问题原文来自 <code>data/qa/log</code>，其中的手机号、证件号、卡号已替换，用户自己写的姓名可能仍在。</p>
+      </section>
+    </main>
+  </div>
+  <footer class="site-footer">
+    <p>本项目旨在帮助各位同事便捷制作各种报销单。通过封装真实的 egate 数据接口，减少繁琐、冗余的操作，实现高效的办公。<span id="footer-contact" hidden>有任何问题请邮件联系 <a id="footer-email" href=""></a></span></p>
+  </footer>
+  <script src="/footer.js" defer></script>
+  <script src="/qa-entry.js" defer></script>
+</body>
+</html>
