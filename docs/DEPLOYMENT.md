@@ -71,3 +71,18 @@ launchctl kickstart -k gui/501/ai.openclaw.gateway   # 重启网关
   飞书/Telegram 等外部 API 依赖代理稳定，网络抖动会间歇性报 ECONNRESET（重试即恢复）。
 - nvm：openclaw 运行在 Node 26；npm 全局 prefix 指向 v24 的坑已用符号链接处理，
   升级 Node 后需复查 `command -v openclaw`。
+
+## 9. 锁屏 / 睡眠（7×24 在线）
+
+问题：本机电源设置 `sleep 1`（系统 1 分钟睡眠），锁屏后整机睡眠 → Gateway 挂起，
+飞书消息无法及时处理（唤醒后才补处理）。
+
+修复（已装）：
+
+- `scripts/install-caffeinate.sh` 安装常驻 `caffeinate -s` 守护（免 sudo）：
+  系统不自动睡眠，屏幕照常锁屏/熄屏；验证
+  `pmset -g assertions | grep PreventSystemSleep`（=1）。
+- 限制：仅接电源时有效（caffeinate -s 的 AC 限制）。如需电池供电也不睡（需管理员手动确认）：
+  `sudo pmset -a sleep 0`。
+- 若机器确实睡眠过：唤醒后飞书 WebSocket 会自动重连，积压消息会在重连后补处理
+  （可能延迟数分钟）；caffeinate 已杜绝 AC 电源下的此类延迟。
