@@ -82,7 +82,8 @@ launchctl kickstart -k gui/501/ai.openclaw.gateway   # 重启网关
 - `scripts/install-caffeinate.sh` 安装常驻 `caffeinate -s` 守护（免 sudo）：
   系统不自动睡眠，屏幕照常锁屏/熄屏；验证
   `pmset -g assertions | grep PreventSystemSleep`（=1）。
-- 限制：仅接电源时有效（caffeinate -s 的 AC 限制）。如需电池供电也不睡（需管理员手动确认）：
-  `sudo pmset -a sleep 0`。
+- 限制：仅接电源时有效（caffeinate -s 的 AC 限制）。已按用户确认执行
+  `sudo pmset -a sleep 0`（2026-11-17）：电池与插电均不再自动睡眠
+  （验证 `pmset -g custom` 中 sleep=0）；注意电池供电不睡会持续耗电，插电使用最佳。
 - 若机器确实睡眠过：唤醒后飞书 WebSocket 会自动重连，积压消息会在重连后补处理
   （可能延迟数分钟）；caffeinate 已杜绝 AC 电源下的此类延迟。
