@@ -15,6 +15,7 @@ import sys
 import time
 import traceback
 import urllib.request
+from datetime import datetime, timezone, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJECT = os.path.dirname(os.path.dirname(HERE))
@@ -22,6 +23,18 @@ WORKSPACE = os.path.realpath(os.path.join(PROJECT, "workspace"))
 sys.path.insert(0, PROJECT)
 
 import outlook_graph as og  # noqa: E402
+
+_UTC = timezone.utc
+
+
+def _graph_post_json(path, payload):
+    """POST 到 Graph 并返回解析后的 JSON 响应体。"""
+    req = urllib.request.Request(og.GRAPH + path, data=json.dumps(payload).encode(),
+                                 headers={"Authorization": f"Bearer {og.token()}",
+                                          "Content-Type": "application/json"},
+                                 method="POST")
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.load(r)
 
 
 def _ok(**kw):
@@ -93,6 +106,61 @@ def calendar_card(date_str=""):
             "events": len(all_day) + len(timed)}
 
 
+def _iso(dt):
+    return dt.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def calendar_create(subject, date_str, time_str="09:00", duration_minutes=60,
+                    location="", all_day=False):
+    """在 Outlook 日历创建日程（同主题同时段已存在则跳过，幂等）。
+
+    时区：本机时区。返回 created/duplicate 状态与 event id。
+    """
+    from datetime import date, datetime, timedelta
+    if not subject or not str(subject).strip():
+        raise ValueError("缺少主题")
+    subject = str(subject).strip()
+    tz = datetime.now().astimezone().tzinfo
+    try:
+        d = date.fromisoformat(str(date_str))
+    except ValueError:
+        d = date.today() + timedelta(days=1)
+    try:
+        hh, mm = [int(x) for x in str(time_str).split(":")[:2]]
+    except (ValueError, AttributeError):
+        hh, mm = 9, 0
+    dur = max(15, min(int(duration_minutes or 60), 1440))
+    start = datetime(d.year, d.month, d.day, hh, mm, tzinfo=tz)
+    end = start + timedelta(minutes=dur)
+
+    # 去重：同主题且开始时间在 ±5 分钟内的已有日程 → 跳过
+    day_start = datetime(d.year, d.month, d.day, tzinfo=tz)
+    params = {"startDateTime": day_start.astimezone(_UTC).isoformat(),
+              "endDateTime": (day_start + timedelta(days=1)).astimezone(_UTC).isoformat(),
+              "$select": "subject,start"}
+    for e in og.graph_all("/me/calendarView", params):
+        if (e.get("subject") or "").strip() != subject:
+            continue
+        s = og._utc(e["start"]["dateTime"]).astimezone(tz)
+        if abs((s - start).total_seconds()) <= 300:
+            return {"ok": True, "status": "duplicate",
+                    "event_id": e.get("id"),
+                    "note": "已存在同时段同主题日程，跳过创建"}
+
+    payload = {
+        "subject": subject,
+        "body": {"contentType": "Text", "content": subject},
+        "start": {"dateTime": _iso(start), "timeZone": "Asia/Shanghai"},
+        "end": {"dateTime": _iso(end), "timeZone": "Asia/Shanghai"},
+        "isAllDay": bool(all_day),
+    }
+    if location:
+        payload["location"] = {"displayName": str(location)}
+    created = _graph_post_json("/me/events", payload)
+    return {"ok": True, "status": "created", "event_id": created.get("id"),
+            "subject": subject, "start": _iso(start), "end": _iso(end)}
+
+
 def _graph_post(path, payload):
     url = og.GRAPH + path
     req = urllib.request.Request(url, data=json.dumps(payload).encode(),
@@ -153,6 +221,15 @@ TOOLS = {
                        "用 message 工具把图片发给用户时附上 caption。",
         "schema": {"type": "object",
                    "properties": {"date": {"type": "string"}}}},
+    "calendar_create": {
+        "description": "在 Outlook 日历创建日程（每次新增立即写入；同主题同时段已存在则跳过防重复）。"
+                       "date=YYYY-MM-DD，time=HH:MM（默认 09:00），duration_minutes 默认 60。",
+        "schema": {"type": "object", "required": ["subject", "date"],
+                   "properties": {"subject": {"type": "string"}, "date": {"type": "string"},
+                                  "time": {"type": "string"},
+                                  "duration_minutes": {"type": "integer"},
+                                  "location": {"type": "string"},
+                                  "all_day": {"type": "boolean"}}}},
     "inbox_list": {
         "description": "列出最近 n 封未读邮件（默认 10）",
         "schema": {"type": "object",
@@ -201,6 +278,12 @@ def handle_call(name, args):
             return _result(calendar_day(str(args.get("date", "") or "")))
         if name == "calendar_card":
             return _result(calendar_card(str(args.get("date", "") or "")))
+        if name == "calendar_create":
+            return _result(calendar_create(args.get("subject", ""), args.get("date", ""),
+                                           args.get("time", "09:00"),
+                                           args.get("duration_minutes", 60),
+                                           args.get("location", ""),
+                                           bool(args.get("all_day", False))))
         if name == "inbox_list":
             return _result(inbox_list(args.get("n", 10)))
         if name == "mail_draft":
