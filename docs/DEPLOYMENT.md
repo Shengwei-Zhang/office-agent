@@ -88,18 +88,19 @@ launchctl kickstart -k gui/501/ai.openclaw.gateway   # 重启网关
 - 若机器确实睡眠过：唤醒后飞书 WebSocket 会自动重连，积压消息会在重连后补处理
   （可能延迟数分钟）；caffeinate 已杜绝 AC 电源下的此类延迟。
 
-## 10. 报销（reim）服务端待办
+## 10. 报销（reim）服务端
 
-`reim` 技能（客户端）已就绪；端到端还需 `reimbursement-copilot` 服务端常驻：
+`reim` 技能（客户端）已就绪；`reimbursement-copilot` 服务端已落地并常驻（2026-11-17）：
 
-1. `cd /Users/zhangsw/reimbursement-copilot && npm ci && npm run build`
-2. `cp .env.example .env && chmod 600 .env`，填：
-   - `REIM_BOT_TOKEN`（与项目 `.env` 的 `REIM_BOT_TOKEN`、OpenClaw `skills.entries.reim.apiKey` 同值）
-   - `OA_LIVE_ENABLED=true` + `OA_USERNAME`/`OA_PASSWORD`（审核人学校账号）
-   - `FEISHU_APP_ID`/`FEISHU_APP_SECRET`/`FEISHU_REVIEWER_OPEN_ID`（新建「报销审核」飞书自建应用）
-   - 可选 `QA_LLM_*`（学校 GenAI 网关）
-3. 常驻：launchd `edu.reim.copilot.plist`（见 reimbursement-copilot/docs/feishu-bot.md），或先 `npm start` 验证。
-4. 验证：控制台出现「飞书报销申请：机器人接口已开启」「飞书审核机器人：已连接飞书长连接」。
-5. 端到端：飞书私聊「报销差旅」→ agent 调 reim.mjs → 服务端应答。
+- 已 `npm ci && npm run build`；`.env` 已建，`REIM_BOT_TOKEN` 三处一致。
+- 已通过 `scripts/install-launchd.sh` 安装 launchd `edu.reim.copilot`（KeepAlive 自启），
+  日志 `data/logs/service.log`；卸载 `bash scripts/install-launchd.sh --uninstall`。
+- 已验证：`/api/bot/` 无 token 返回 401；`reim.mjs list` 正常连通（申请人侧可用）。
 
-注意：服务未启动时，飞书里报销会得到「连不上报销助手服务」；`REIM_BOT_TOKEN` 三处必须一致。
+**待用户密钥**（填入 `.env` 后重启即可完整跑通）：
+- `OA_LIVE_ENABLED=true` + `OA_USERNAME`/`OA_PASSWORD`（审核人学校账号）
+- `FEISHU_APP_ID`/`FEISHU_APP_SECRET`/`FEISHU_REVIEWER_OPEN_ID`（新建「报销审核」飞书自建应用）
+- 可选 `QA_LLM_*`（学校 GenAI 网关）
+
+重启：`launchctl kickstart -k gui/$(id -u)/edu.reim.copilot`；端到端：飞书私聊「报销差旅」。
+注意：服务未启动时，飞书里报销会得到「连不上报销助手服务」。
