@@ -28,6 +28,14 @@ DeepSeek API 理解任务并控制本地 Mac，完成 Office 办公、浏览器�
 
 完整计划：docs/IMPLEMENTATION_PLAN.md
 
+## 报销（境内差旅）
+
+真实报销走 `reim` 技能（`skills/reim/`，来自 reimbursement-copilot，已同步到 OpenClaw 工作区）：
+
+- **客户端**：同事在飞书私聊「报销差旅」，agent 调用 `skills/reim/scripts/reim.mjs` 访问本机报销助手服务（`REIM_BOT_TOKEN` 已配在 OpenClaw `skills.entries.reim.apiKey` 与项目 `.env`）。
+- **服务端**：`/Users/zhangsw/reimbursement-copilot` 独立常驻（`npm run build` + launchd `edu.reim.copilot.plist`），需配 `OA_LIVE_ENABLED`、`OA_USERNAME/PASSWORD`、`REIM_BOT_TOKEN`（与客户端同值）、`FEISHU_APP_ID/SECRET/REVIEWER_OPEN_ID`（审核应用）。
+- `campus-oa-expense`（Mock）仍保留，与 reim 并存，仅供测试/演示。
+
 ## 常用命令
 
 ```bash
