@@ -110,9 +110,25 @@ def _iso(dt):
     return dt.strftime("%Y-%m-%dT%H:%M:%S")
 
 
+def _target_calendar():
+    """写入目标：优先 OUTLOOK_CALENDARS 配置的日历（与读取/卡片一致），
+    找不到时退回默认日历。返回 {"id":..., "name":...}。"""
+    wanted = og.CALENDARS[0] if og.CALENDARS else None
+    cals = og.graph_all("/me/calendars",
+                        {"$select": "id,name,isDefaultCalendar"})
+    if wanted:
+        for c in cals:
+            if (c.get("name") or "") == wanted:
+                return c
+    for c in cals:
+        if c.get("isDefaultCalendar"):
+            return c
+    return cals[0]
+
+
 def calendar_create(subject, date_str, time_str="09:00", duration_minutes=60,
                     location="", all_day=False):
-    """在 Outlook 日历创建日程（同主题同时段已存在则跳过，幂等）。
+    """在 Outlook 日历创建日程（写入配置的日历，同主题同时段已存在则跳过，幂等）。
 
     时区：本机时区。返回 created/duplicate 状态与 event id。
     """
@@ -132,19 +148,20 @@ def calendar_create(subject, date_str, time_str="09:00", duration_minutes=60,
     dur = max(15, min(int(duration_minutes or 60), 1440))
     start = datetime(d.year, d.month, d.day, hh, mm, tzinfo=tz)
     end = start + timedelta(minutes=dur)
+    cal = _target_calendar()
 
     # 去重：同主题且开始时间在 ±5 分钟内的已有日程 → 跳过
     day_start = datetime(d.year, d.month, d.day, tzinfo=tz)
     params = {"startDateTime": day_start.astimezone(_UTC).isoformat(),
               "endDateTime": (day_start + timedelta(days=1)).astimezone(_UTC).isoformat(),
               "$select": "subject,start"}
-    for e in og.graph_all("/me/calendarView", params):
+    for e in og.graph_all(f"/me/calendars/{cal['id']}/calendarView", params):
         if (e.get("subject") or "").strip() != subject:
             continue
         s = og._utc(e["start"]["dateTime"]).astimezone(tz)
         if abs((s - start).total_seconds()) <= 300:
-            return {"ok": True, "status": "duplicate",
-                    "event_id": e.get("id"),
+            return {"ok": True, "status": "duplicate", "event_id": e.get("id"),
+                    "calendar": cal["name"],
                     "note": "已存在同时段同主题日程，跳过创建"}
 
     payload = {
@@ -156,9 +173,10 @@ def calendar_create(subject, date_str, time_str="09:00", duration_minutes=60,
     }
     if location:
         payload["location"] = {"displayName": str(location)}
-    created = _graph_post_json("/me/events", payload)
+    created = _graph_post_json(f"/me/calendars/{cal['id']}/events", payload)
     return {"ok": True, "status": "created", "event_id": created.get("id"),
-            "subject": subject, "start": _iso(start), "end": _iso(end)}
+            "subject": subject, "start": _iso(start), "end": _iso(end),
+            "calendar": cal["name"]}
 
 
 def _graph_post(path, payload):
