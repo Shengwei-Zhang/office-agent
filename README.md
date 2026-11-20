@@ -2,7 +2,8 @@
 
 在 Intel Mac 上部署的个人办公 Agent：通过飞书 Bot 自然语言交互，使用
 DeepSeek API 理解任务并控制本地 Mac，完成 Office 办公、浏览器操作、
-文件处理、飞书协同与学校 OA 操作。
+文件处理与飞书协同。业务报销与企业 OA 管线在独立项目
+`/Users/zhangsw/reimbursement_agent`，与本仓库分离。
 
 ## 技术架构
 
@@ -28,13 +29,33 @@ DeepSeek API 理解任务并控制本地 Mac，完成 Office 办公、浏览器�
 
 完整计划：docs/IMPLEMENTATION_PLAN.md
 
-## 报销（境内差旅）
+## 职责边界（2026-11-20 拆分）
 
-真实报销走 `reim` 技能（`skills/reim/`，已同步到 OpenClaw 工作区）：
+本仓库**只负责个人对话与服务器运维**：通过飞书私聊与本机对话，做开发、排错、
+文件处理、日程邮件等个人事务。不做业务报销申请、业务审核，不持有报销服务端
+代码与数据。
 
-- **客户端**：同事在飞书私聊「报销差旅」，agent 调用 `skills/reim/scripts/reim.mjs` 访问本机报销助手服务（`REIM_BOT_TOKEN` 已配在 OpenClaw `skills.entries.reim.apiKey` 与项目 `.env`）。
-- **服务端**：已迁入本项目 `reimbursement/`（Node 子项目：报销助手服务 + 审核机器人 + 学校 OA 自动化），launchd `edu.reim.copilot` 常驻（`bash reimbursement/scripts/install-launchd.sh`）；需配 `OA_LIVE_ENABLED`、`OA_USERNAME/PASSWORD`、`REIM_BOT_TOKEN`（与客户端同值）、`FEISHU_APP_ID/SECRET/REVIEWER_OPEN_ID`（审核应用）。
-- `campus-oa-expense`（Mock）仍保留，与 reim 并存，仅供测试/演示。
+企业报销项目（报销管线 + 学校 OA 自动化 + 审核机器人）已于 2026-11-20 整体
+迁出至 **`/Users/zhangsw/reimbursement_agent`**，独立运行、独立版本控制。
+
+### 迁移记录
+
+| 项 | 情况 |
+|---|---|
+| 新位置 | `/Users/zhangsw/reimbursement_agent`（486M，含代码/配置/数据/日志） |
+| 旧位置 | `office-agent/reimbursement/`（已无代码与数据） |
+| 迁出服务 | `edu.reim.copilot.enterprise`：launchd 的 `ProgramArguments` 与 `WorkingDirectory` 已改指新路径，重启后长连接正常 |
+| 未动 | 个人对话网关 `ai.openclaw.gateway`、MCP（office/computer/outlook）、`skills/` |
+| 备份 | `~/backups/reimbursement-pre-move-20261120-113547.tar.gz`（迁移前完整归档） |
+| 本仓库提交 | `77cb70a` 保存迁移前快照（含报销代码副本，未推送） |
+
+### 注意
+
+- `reimbursement/` 原先只是本仓库的子目录，**没有独立 Git**。迁出后
+  `reimbursement_agent` 需单独 `git init` 才具备版本控制。
+- 本仓库历史里的报销代码副本仅作快照留档，不再演进；后续改动一律在
+  `reimbursement_agent` 进行。
+- `campus-oa-expense`（Mock）技能仍留在本仓库，仅供测试/演示，不接入真实 OA。
 
 ## 常用命令
 
@@ -59,11 +80,12 @@ openclaw infer model run --agent office-agent --prompt "..."   # 单轮推理
 config/   配置模板
 docs/     计划与审计
 mcp/      office / campus-oa / computer / outlook MCP
-skills/   技能
-reimbursement/ 报销助手服务（Node 子项目：报销+审核+OA 自动化）
+skills/   技能（含 reim 客户端；服务端已迁出）
 workspace/ Agent 工作目录（写入受限）
 tests/    验收记录
 scripts/  部署脚本
 logs/     日志
 legacy/   旧 Telegram 机器人（归档）
 ```
+
+报销服务端已迁至 `/Users/zhangsw/reimbursement_agent`，本仓库不再包含。
