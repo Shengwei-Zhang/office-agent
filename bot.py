@@ -404,11 +404,24 @@ def scheduler(tg_client):
 def main():
     config.load_env()
     os.makedirs(os.path.dirname(LOG), exist_ok=True)
+
+    # 电报轮询开关：OFFICE_TELEGRAM_POLL=0 时只跑每日推送，不做 get_updates 长轮询。
+    # 境外网络不可达时可关掉，避免每 5 秒重试刷爆日志。
+    poll_enabled = (os.environ.get("OFFICE_TELEGRAM_POLL", "1").strip().lower()
+                    not in ("0", "false", "no", "off"))
+    if not poll_enabled:
+        log("电报命令轮询已禁用（OFFICE_TELEGRAM_POLL=0），仅保留每日推送调度")
+
     tg_client = tg.Telegram()
     me = tg_client.get_me()
     log(f"机器人已启动 @{me.get('username')} (id={me.get('id')})")
 
     threading.Thread(target=scheduler, args=(tg_client,), daemon=True).start()
+
+    if not poll_enabled:
+        # 无轮询模式下让进程常驻，仅调度线程工作
+        while True:
+            time.sleep(3600)
 
     offset = None
     while True:

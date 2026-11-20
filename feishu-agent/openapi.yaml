@@ -1,0 +1,397 @@
+openapi: 3.1.0
+info:
+  title: 报销助手（境内差旅）
+  version: 1.0.0
+  description: |
+    上海科技大学境内差旅报销申请：申请人（同事）通过飞书智能体收集票据、事由、出差人和收款人，
+    智能体按规则校验文件并提示问题，确认无误后提交给审核人，之后可查询进度。
+    只有申请人侧的接口（/api/bot/）；写学校 OA 由审核人在飞书审核卡片上完成，本接口没有任何写 OA 的能力。
+servers:
+  - url: http://127.0.0.1:4317
+    description: 本机报销服务（飞书智能体在云端运行时需替换为公网地址，见 README）
+security:
+  - bearerAuth: []
+
+tags:
+  - name: 报销申请
+    description: 申请人侧的报销申请与查询
+
+paths:
+  /api/bot/requests:
+    get:
+      tags: [报销申请]
+      operationId: listRequests
+      summary: 列出当前申请人的全部报销申请
+      description: 返回申请人的所有申请（含状态）。开始新申请前先调用，看是否已有填写中或被退回的申请可继续。
+      parameters:
+        - name: user
+          in: query
+          required: true
+          description: 申请人飞书 open_id（发消息者的 ID，形如 ou_…）
+          schema:
+            type: string
+            example: ou_d000eccdcf1223ad225f575315c070de
+      responses:
+        '200':
+          description: 申请列表
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  requests:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RequestListItem'
+    post:
+      tags: [报销申请]
+      operationId: createRequest
+      summary: 新建一个报销申请
+      description: 申请人说要报销差旅且没有可继续的申请时调用，返回申请号（id）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user, name]
+              properties:
+                user:
+                  type: string
+                  description: 申请人飞书 open_id
+                name:
+                  type: string
+                  description: 申请人姓名
+      responses:
+        '200':
+          description: 新建后的完整申请视图
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestView'
+
+  /api/bot/requests/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 申请号（形如 R261117-1a2b）
+        schema:
+          type: string
+          pattern: '^R\d{6}-[0-9a-f]{4}$'
+    get:
+      tags: [报销申请]
+      operationId: getRequest
+      summary: 查看一个申请的完整状态、汇总、文件识别结果和待补问题
+      description: 返回 summary（汇总）、files（每个文件识别成什么）、problems（还缺少/有问题的条目）和 ready（是否可提交）。提交前务必确认 problems 为空。
+      parameters:
+        - name: user
+          in: query
+          required: true
+          description: 申请人飞书 open_id
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 完整申请视图
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestView'
+    post:
+      tags: [报销申请]
+      operationId: updateRequest
+      summary: 补全/修改申请的报销事由、出差人、收款人、预付借款单号
+      description: 只传需要修改的字段；未传字段保持不变。出差人类别 kind 为 staff（教工）或 student（学生）。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/WithUser'
+                - type: object
+                  properties:
+                    reason:
+                      type: string
+                      description: 报销事由（如“参加 ICML 2026 会议”）
+                    explain:
+                      type: string
+                      description: 情况说明（可选）
+                    travellers:
+                      type: array
+                      maxItems: 20
+                      items:
+                        $ref: '#/components/schemas/Traveller'
+                    payees:
+                      type: array
+                      maxItems: 10
+                      items:
+                        $ref: '#/components/schemas/Payee'
+                    prepaidOrders:
+                      type: array
+                      maxItems: 20
+                      items:
+                        type: string
+                        description: 学校已预付的借款单号（可选）
+      responses:
+        '200':
+          description: 修改后的完整申请视图
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestView'
+
+  /api/bot/requests/{id}/files:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^R\d{6}-[0-9a-f]{4}$'
+    post:
+      tags: [报销申请]
+      operationId: addFile
+      summary: 添加一个票据文件（自动识别行程与金额）
+      description: 票据须是 PDF、Word（docx）或图片（png/jpg），base64 编码，单文件不超过 8 MB。返回文件识别结果和更新后的 problems。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/WithUser'
+                - type: object
+                  required: [name, base64]
+                  properties:
+                    name:
+                      type: string
+                      description: 文件名（含扩展名，不含路径）
+                    base64:
+                      type: string
+                      description: 文件内容的 base64
+      responses:
+        '200':
+          description: 添加后的完整申请视图（含新文件识别结果）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestView'
+
+  /api/bot/requests/{id}/files/remove:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^R\d{6}-[0-9a-f]{4}$'
+    post:
+      tags: [报销申请]
+      operationId: removeFile
+      summary: 移除一个票据文件
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/WithUser'
+                - type: object
+                  required: [name]
+                  properties:
+                    name:
+                      type: string
+                      description: 要移除的文件名
+      responses:
+        '200':
+          description: 移除后的完整申请视图
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestView'
+
+  /api/bot/requests/{id}/submit:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^R\d{6}-[0-9a-f]{4}$'
+    post:
+      tags: [报销申请]
+      operationId: submitRequest
+      summary: 提交审核
+      description: 只有在 problems 为空（ready=true）且申请人明确确认后才能调用。提交后状态变为“待审核”，审核人在飞书卡片上办理。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WithUser'
+      responses:
+        '200':
+          description: 提交后的申请视图
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestView'
+
+  /api/bot/requests/{id}/withdraw:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^R\d{6}-[0-9a-f]{4}$'
+    post:
+      tags: [报销申请]
+      operationId: withdrawRequest
+      summary: 撤回待审核的申请（改完可重新提交）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WithUser'
+      responses:
+        '200':
+          description: 撤回后的申请视图
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestView'
+
+  /api/bot/requests/{id}/cancel:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^R\d{6}-[0-9a-f]{4}$'
+    post:
+      tags: [报销申请]
+      operationId: cancelRequest
+      summary: 撤销申请
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WithUser'
+      responses:
+        '200':
+          description: 撤销后的申请视图
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RequestView'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: 填 .env 中的 REIM_BOT_TOKEN（Bearer 鉴权）
+
+  schemas:
+    WithUser:
+      type: object
+      required: [user]
+      properties:
+        user:
+          type: string
+          description: 申请人飞书 open_id
+
+    Traveller:
+      type: object
+      required: [name, code, kind]
+      properties:
+        name:
+          type: string
+          description: 出差人姓名
+        code:
+          type: string
+          description: 学号/工号（2–32 位字母或数字）
+        kind:
+          type: string
+          enum: [staff, student]
+          description: staff=教工，student=学生
+
+    Payee:
+      type: object
+      required: [name, code]
+      properties:
+        name:
+          type: string
+          description: 收款人姓名
+        code:
+          type: string
+          description: 学号/工号
+        amount:
+          type: string
+          description: 收款金额（元，最多一位收款人不写，取剩余）
+
+    RequestListItem:
+      type: object
+      properties:
+        id:
+          type: string
+          description: 申请号
+        status:
+          type: string
+          description: 状态码（draft/pending/returned/processing/saved/submitted/needs_review/failed/cancelled）
+        statusText:
+          type: string
+          description: 状态中文
+        reason:
+          type: string
+          description: 报销事由
+        documentNumber:
+          type: string
+          nullable: true
+          description: OA 单号（已办时）
+        oaStatus:
+          type: string
+          nullable: true
+          description: OA 里的状态
+        returnReason:
+          type: string
+          nullable: true
+          description: 退回原因（状态为 returned 时）
+        updatedAt:
+          type: string
+          description: 最近更新时间
+
+    RequestView:
+      type: object
+      properties:
+        request:
+          type: object
+          description: 申请基本信息（id、status、statusText、reason、travellers、payees、files 文件名、documentNumber、error 等）
+          additionalProperties: true
+        summary:
+          type: string
+          description: 给申请人看的汇总文本
+        files:
+          type: array
+          description: 每个文件识别成什么（名称、识别出的行程/金额）
+          items:
+            type: object
+            additionalProperties: true
+        suggestedReason:
+          type: string
+          nullable: true
+          description: 从票据识别出的报销事由（供确认）
+        problems:
+          type: array
+          description: 还缺少/有问题的条目；为空才可提交
+          items:
+            type: string
+        ready:
+          type: boolean
+          description: 是否可提交（problems 为空且状态可编辑）

@@ -105,3 +105,25 @@ launchctl kickstart -k gui/501/ai.openclaw.gateway   # 重启网关
 
 重启：`launchctl kickstart -k gui/$(id -u)/edu.reim.copilot`；端到端：飞书私聊「报销差旅」。
 注意：服务未启动时，飞书里报销会得到「连不上报销助手服务」。
+
+## 11. 企业飞书报销与个人机器人并行运行
+
+企业机器人由报销服务直接接收飞书长连接，不需要公网地址或个人 OpenClaw 工具。个人机器人、审核应用、历史申请和端口 4317 保持原样。企业进程使用独立的工作目录 `reimbursement/.enterprise/`、编译目录 `dist-enterprise/`、本机端口 4318、台账、OA 登录态和日志。不复制旧申请：两个应用里的 open_id 不能通用。
+
+1. 在 `reimbursement/` 下创建权限为 0700 的 `.enterprise/`，配置其下的 `.env`（0600，不入 Git）。设置企业应用的 `FEISHU_APP_ID`、`FEISHU_APP_SECRET`；首次可将 `FEISHU_REVIEWER_OPEN_ID` 和 `FEISHU_APPROVAL_CODE` 留空，保持 `OA_LIVE_ENABLED=false`。**不要复制整个个人 .env。**
+2. 企业对话默认复用现有报销模型（会将对话、申请摘要等发送给同一模型提供方）。如企业要求专用端点，在企业 .env 内完整设置 `QA_LLM_CHAT_URL`、`QA_LLM_MODEL`、`QA_LLM_API_KEY`；不会把个人密钥与新端点混用。
+3. 在 `reimbursement/` 运行 `npm run build:enterprise` 和 `bash scripts/install-launchd.sh --enterprise`。查看 `.enterprise/data/logs/service.log` 确认出现「飞书长连接已建立」。企业进程只处理用户私聊；本机页面在 `http://127.0.0.1:4318/Reim-Copilot`，不应向公网开放。
+4. 在企业应用后台启用机器人、配置可用范围（先限测试人员）和权限 `im:message.p2p_msg:readonly`、`im:message:send_as_bot`、`im:resource`。事件和回调均选长连接，订阅 `im.message.receive_v1` 和 `card.action.trigger`，发布使变更生效。参见[飞书长连接配置](https://open.feishu.cn/document/ukTMukTMukTM/uYDNxYjL2QTM24iN0EjN/event-subscription-configure-)。
+5. 让指定审核人用企业账号私聊发送 `我的ID`，核实本人后将返回的 `ou_…` 写入企业的 `FEISHU_REVIEWER_OPEN_ID`。发送该命令不会绑定审核人。按需单独设置企业审核使用的 `OA_USERNAME`、`OA_PASSWORD` 和 `OA_LIVE_ENABLED=true`；个人学校登录不会继承。审批定义留空即可走审核卡片，不要复用旧应用的审批定义。
+6. 改配置后执行 `launchctl kickstart -k gui/$(id -u)/edu.reim.copilot.enterprise`。先实测「查询我的报销」、测试票据及审核卡片，再启用真实 OA 保存或提交。另在个人机器人确认原申请仍可查询。
+
+仅停用企业实例：在 `reimbursement/` 运行 `bash scripts/install-launchd.sh --enterprise --uninstall`，不会卸载个人服务，也不会删除企业申请。
+
+### 企业申请人交材料
+
+私聊发送「差旅报销」，有现存草稿则继续使用；有多张时用「选择申请 申请号」指定。机器人向申请人提供两条路径，可混用：
+
+- 打开申请专属飞书文件夹，用收到私聊的账号上传文件。回到私聊发送「材料已上传 申请号」导入；发送「上传链接 申请号」可取回链接。文件夹根目录支持 PDF、DOCX、PNG、JPG（每份至多 8 MB），相同内容不重复入单。
+- 直接向机器人私聊发送图片或文件，机器人回复归入的申请号。群里只提供私聊指引，不发布材料夹链接。
+
+此模式通过飞书云空间访问，无需校园 VPN、公网映射或开放本机 OA 页面。应用身份需要 `space:folder:create`、`space:document:retrieve`、`docs:permission.setting:read`、`docs:permission.member:create`、`drive:file:download` 和私聊资源权限 `im:resource`。材料夹只在确认链接共享关闭后才授权申请人编辑。外部用户能否接受授权取决于组织共享策略，授权失败可改用私聊直传。云端副本不会随申请提交或撤销自动删除；请按组织的材料留存规则管理。
