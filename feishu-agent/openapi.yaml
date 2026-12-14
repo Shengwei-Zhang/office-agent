@@ -30,7 +30,7 @@ paths:
           description: 申请人飞书 open_id（发消息者的 ID，形如 ou_…）
           schema:
             type: string
-            example: ou_d000eccdcf1223ad225f575315c070de
+            example: ou_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
       responses:
         '200':
           description: 申请列表
